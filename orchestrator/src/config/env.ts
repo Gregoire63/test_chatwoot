@@ -47,6 +47,9 @@ export const config = {
     chunkSize: parseInt(process.env.RAG_CHUNK_SIZE || "200"), // tokens
     chunkOverlap: parseInt(process.env.RAG_CHUNK_OVERLAP || "50"), // tokens
   },
+
+  // Orchestrator API — token for protecting /api/tenants routes
+  orchestratorApiToken: process.env.ORCHESTRATOR_API_TOKEN || "",
 } as const;
 
 export type Config = typeof config;
