@@ -1,0 +1,35 @@
+# Secrets
+docker/.env
+docker/.env.backup.*
+.env
+.env.*
+!docker/.env.example
+
+# Docker volumes
+postgres_data/
+redis_data/
+ollama_data/
+chatwoot_storage/
+
+# Node.js
+orchestrator/node_modules/
+orchestrator/dist/
+orchestrator/.env
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Logs
+*.log
+logs/
+
+# Old prototype folders (archived)
+files/
+files (1)/
+test1/

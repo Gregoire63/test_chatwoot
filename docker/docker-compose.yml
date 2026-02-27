@@ -1,0 +1,124 @@
+###############################################################################
+# SWEB — Stack Messagerie IA
+# Chatwoot self-hosted + Ollama (Qwen3-8B + nomic-embed-text) + pgvector
+#
+# Ce fichier est la base commune. Utiliser avec un override :
+#   Dev  : docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   Prod : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+###############################################################################
+
+services:
+
+  # ─── CHATWOOT — Base commune (Rails + Sidekiq) ───────────
+  base: &chatwoot-base
+    image: chatwoot/chatwoot:v3.16.0
+    env_file: .env
+    volumes:
+      - chatwoot_storage:/app/storage
+    networks:
+      - sweb
+
+  rails:
+    <<: *chatwoot-base
+    container_name: sweb-chatwoot
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${CHATWOOT_PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - RAILS_ENV=production
+      - INSTALLATION_ENV=docker
+    entrypoint: docker/entrypoints/rails.sh
+    command: ['bundle', 'exec', 'rails', 's', '-p', '3000', '-b', '0.0.0.0']
+    restart: unless-stopped
+
+  sidekiq:
+    <<: *chatwoot-base
+    container_name: sweb-sidekiq
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - RAILS_ENV=production
+      - INSTALLATION_ENV=docker
+    command: ['bundle', 'exec', 'sidekiq', '-C', 'config/sidekiq.yml']
+    restart: unless-stopped
+
+  # ─── POSTGRESQL + PGVECTOR ──────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sweb-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=${POSTGRES_DATABASE:-chatwoot}
+      - POSTGRES_USER=${POSTGRES_USERNAME:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USERNAME:-postgres} -d ${POSTGRES_DATABASE:-chatwoot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sweb
+
+  # ─── REDIS ──────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: sweb-redis
+    restart: unless-stopped
+    command: >
+      sh -c "redis-server
+      --requirepass \"$REDIS_PASSWORD\"
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru"
+    env_file: .env
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sweb
+
+  # ─── OLLAMA — Moteur IA local ───────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sweb-ollama
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-4}
+      - OLLAMA_MAX_LOADED_MODELS=${OLLAMA_MAX_LOADED_MODELS:-2}
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-24h}
+      - OLLAMA_FLASH_ATTENTION=${OLLAMA_FLASH_ATTENTION:-1}
+    networks:
+      - sweb
+
+networks:
+  sweb:
+    name: sweb-network
+
+volumes:
+  chatwoot_storage:
+  postgres_data:
+  redis_data:
+  ollama_data:

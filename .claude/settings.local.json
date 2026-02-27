@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find \"c:\\\\applications\\\\sweb\\\\chatwoot\\\\files \\(1\\)\" -type f)",
+      "Bash(git init)",
+      "Bash(git branch -m main)",
+      "Bash(npm install)",
+      "Bash(npx tsc --noEmit)",
+      "Bash(docker info)",
+      "Bash(docker compose version)",
+      "Bash(docker compose pull)"
+    ]
+  }
+}

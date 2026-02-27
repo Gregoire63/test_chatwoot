@@ -1,0 +1,50 @@
+###############################################################################
+# SWEB — Overrides développement local
+#
+# Usage : docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# Différences vs base :
+#   - Logs en debug
+#   - Inscription Chatwoot ouverte
+#   - Orchestrateur ajouté avec hot-reload
+#   - Ports DB/Redis exposés pour outils locaux
+###############################################################################
+
+services:
+
+  rails:
+    environment:
+      - RAILS_LOG_LEVEL=debug
+      - ENABLE_ACCOUNT_SIGNUP=true
+      - LOG_LEVEL=debug
+
+  sidekiq:
+    environment:
+      - RAILS_LOG_LEVEL=debug
+      - LOG_LEVEL=debug
+
+  # ─── ORCHESTRATEUR SWEB (dev avec hot-reload) ──────────
+  orchestrator:
+    container_name: sweb-orchestrator
+    build:
+      context: ../orchestrator
+      dockerfile: Dockerfile
+    ports:
+      - "${ORCHESTRATOR_PORT:-3100}:3100"
+    env_file: .env
+    environment:
+      - NODE_ENV=development
+      - PORT=3100
+      - CHATWOOT_BASE_URL=http://sweb-chatwoot:3000
+      - OLLAMA_BASE_URL=http://sweb-ollama:11434
+      - POSTGRES_HOST=sweb-postgres
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@sweb-redis:6379
+    volumes:
+      - ../orchestrator/src:/app/src
+    depends_on:
+      - rails
+      - ollama
+      - postgres
+    restart: unless-stopped
+    networks:
+      - sweb
