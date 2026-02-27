@@ -1,19 +1,59 @@
-// Phase 1 — RAG retrieval
-// Semantic search in pgvector filtered by tenant_id
-
+import { query } from "../db.js";
+import { embedText } from "../ai/ollama.js";
+import { config } from "../config/env.js";
 import { logger } from "../logger.js";
 import type { RagResult } from "./types.js";
 
-// TODO Phase 1: Implement vector search
-// 1. Embed the query via Ollama
-// 2. SELECT ... WHERE tenant_id = $1 ORDER BY embedding <=> $2 LIMIT $3
-// 3. Filter by similarity threshold (> 0.7)
+function toVectorSql(embedding: number[]): string {
+  return `[${embedding.join(",")}]`;
+}
 
+/**
+ * Recherche sémantique dans les chunks du tenant.
+ * Retourne les topK chunks les plus proches de la requête,
+ * filtrés par similarité cosinus > similarityThreshold.
+ */
 export async function retrieveContext(
-  _tenantId: string,
-  _query: string,
-  _topK: number = 5
+  tenantSlug: string,
+  userQuery: string,
+  topK: number = config.rag.topK
 ): Promise<RagResult[]> {
-  logger.debug("Retrieval not yet implemented (Phase 1)");
-  return [];
+  const start = Date.now();
+
+  // 1. Vectoriser la question
+  const queryEmbedding = await embedText(userQuery);
+  const vectorSql = toVectorSql(queryEmbedding);
+
+  // 2. Recherche cosinus dans pgvector — isolée par tenant_slug
+  const result = await query<{
+    content: string;
+    metadata: Record<string, unknown>;
+    source_type: string;
+    similarity: number;
+  }>(
+    `SELECT
+       c.content,
+       d.metadata,
+       d.doc_type AS source_type,
+       1 - (c.embedding <=> $1::vector) AS similarity
+     FROM sweb_chunks c
+     JOIN sweb_documents d ON d.id = c.document_id
+     WHERE c.tenant_slug = $2
+       AND (1 - (c.embedding <=> $1::vector)) > $3
+     ORDER BY similarity DESC
+     LIMIT $4`,
+    [vectorSql, tenantSlug, config.rag.similarityThreshold, topK]
+  );
+
+  logger.debug(
+    { tenantSlug, query: userQuery.slice(0, 60), results: result.rows.length, latency_ms: Date.now() - start },
+    "RAG retrieval"
+  );
+
+  return result.rows.map((row) => ({
+    content: row.content,
+    metadata: row.metadata ?? {},
+    similarity: row.similarity,
+    source_type: row.source_type,
+  }));
 }
